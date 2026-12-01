@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Snake — built from one prompt</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #05070d; overflow: hidden;
+    font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  #wrap {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background:
+      radial-gradient(1200px 700px at 50% -10%, rgba(57, 255, 170, 0.10), transparent 60%),
+      radial-gradient(900px 600px at 90% 110%, rgba(120, 90, 255, 0.12), transparent 60%),
+      #05070d;
+  }
+  canvas { display: block; }
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: 26px;
+    text-align: center; color: rgba(180, 200, 220, 0.55);
+    font-size: 20px; letter-spacing: 2px; pointer-events: none;
+  }
+  #hint b { color: #39ffaa; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game"></canvas></div>
+<div id="hint">ARROWS / WASD TO STEER &nbsp;·&nbsp; <b>ONE PROMPT</b> BUILT THIS &nbsp;·&nbsp; MAKE.FUN</div>
+<script>
+(function () {
+  "use strict";
+  var CELL = 30;
+  var COLS = 32, ROWS = 18;               // 960 x 540 logical board
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+  var AUTO = new URLSearchParams(location.search).get("auto") === "1";
+  // Deterministic drive mode (?drive=1): the loop does not self-schedule;
+  // each window.__neon.frame(t) advances one rendered frame. Used only to
+  // capture smooth footage of the real game; humans play the live rAF game.
+  var DRIVE = new URLSearchParams(location.search).get("drive") === "1";
+
+  function fit() {
+    var s = Math.min(innerWidth / (COLS * CELL), innerHeight / (ROWS * CELL));
+    canvas.width = COLS * CELL; canvas.height = ROWS * CELL;
+    canvas.style.width = Math.floor(COLS * CELL * s) + "px";
+    canvas.style.height = Math.floor(ROWS * CELL * s) + "px";
+  }
+  addEventListener("resize", fit); fit();
+
+  var snake, dir, pending, orb, score, best, speed, alive, deadAt, tickCount, nowMs;
+
+  function reset() {
+    snake = [{ x: 8, y: 9 }, { x: 7, y: 9 }, { x: 6, y: 9 }, { x: 5, y: 9 }];
+    dir = { x: 1, y: 0 }; pending = [];
+    score = 0; speed = 8; alive = true; deadAt = 0; tickCount = 0;
+    placeOrb();
+  }
+  function placeOrb() {
+    var free = [];
+    for (var x = 0; x < COLS; x++) for (var y = 0; y < ROWS; y++) {
+      if (!snake.some(function (s) { return s.x === x && s.y === y; })) free.push({ x: x, y: y });
+    }
+    orb = free[Math.floor(Math.random() * free.length)];
+  }
+  function turn(nx, ny) {
+    var last = pending.length ? pending[pending.length - 1] : dir;
+    if (nx === -last.x && ny === -last.y) return;   // no reversing
+    if (nx === last.x && ny === last.y) return;
+    pending.push({ x: nx, y: ny });
+  }
+  addEventListener("keydown", function (e) {
+    var k = e.key.toLowerCase();
+    if (k === "arrowup" || k === "w") { turn(0, -1); e.preventDefault(); }
+    else if (k === "arrowdown" || k === "s") { turn(0, 1); e.preventDefault(); }
+    else if (k === "arrowleft" || k === "a") { turn(-1, 0); e.preventDefault(); }
+    else if (k === "arrowright" || k === "d") { turn(1, 0); e.preventDefault(); }
+    else if ((k === "r" || k === " ") && !alive) { reset(); }
+  });
+
+  // Attract-mode autopilot: only when ?auto=1. Steers to the orb, but never
+  // into a dead end: each candidate move is scored by how much free space
+  // a flood fill from the new head can still reach, so the snake does not
+  // trap itself in a corner it cannot escape.
+  function autopilot() {
+    var head = snake[0];
+    var options = [
+      { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }
+    ].filter(function (d) { return !(d.x === -dir.x && d.y === -dir.y); });
+    function freeAfter(d) {
+      var nx = head.x + d.x, ny = head.y + d.y;
+      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) return -1;
+      var eating = (nx === orb.x && ny === orb.y);
+      var body = eating ? snake : snake.slice(0, -1);
+      if (body.some(function (s) { return s.x === nx && s.y === ny; })) return -1;
+      // flood fill from the new head over cells the body will vacate
+      var blocked = {};
+      body.forEach(function (s) { blocked[s.x + "," + s.y] = true; });
+      var seen = {}, queue = [[nx, ny]], count = 0;
+      seen[nx + "," + ny] = true;
+      while (queue.length) {
+        var c = queue.shift(); count++;
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) {
+          var ax = c[0] + dd[0], ay = c[1] + dd[1], k = ax + "," + ay;
+          if (ax < 0 || ay < 0 || ax >= COLS || ay >= ROWS) return;
+          if (seen[k] || blocked[k]) return;
+          seen[k] = true; queue.push([ax, ay]);
+        });
+      }
+      return count;
+    }
+    var scored = options.map(function (d) {
+      var room = freeAfter(d);
+      var dist = Math.abs(head.x + d.x - orb.x) + Math.abs(head.y + d.y - orb.y);
+      return { d: d, room: room, dist: dist };
+    }).filter(function (s) { return s.room >= snake.length; });
+    if (!scored.length) scored = options.map(function (d) {
+      return { d: d, room: freeAfter(d), dist: 0 };
+    }).filter(function (s) { return s.room >= 0; });
+    if (!scored.length) return;
+    scored.sort(function (a, b) { return (a.dist - b.dist) || (b.room - a.room); });
+    turn(scored[0].d.x, scored[0].d.y);
+  }
+
+  function step() {
+    if (!alive) return;
+    tickCount++;
+    if (AUTO) autopilot();   // every step: a turn skipped for one tick can be fatal
+    if (pending.length) dir = pending.shift();
+    var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    var eating = (head.x === orb.x && head.y === orb.y);
+    // The tail vacates its cell on a non-eating move, so it is not a wall.
+    var body = eating ? snake : snake.slice(0, -1);
+    if (head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS ||
+        body.some(function (s) { return s.x === head.x && s.y === head.y; })) {
+      alive = false; deadAt = nowMs;
+      best = Math.max(best || 0, score);
+      return;
+    }
+    snake.unshift(head);
+    if (head.x === orb.x && head.y === orb.y) {
+      score += 10;
+      speed = Math.min(16, 8 + Math.floor(score / 30));
+      placeOrb();
+    } else {
+      snake.pop();
+    }
+  }
+
+  function glowCircle(x, y, r, color, alpha) {
+    var g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, color); g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = alpha; ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  function draw(now) {
+    ctx.fillStyle = "#070b16";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // faint grid
+    ctx.strokeStyle = "rgba(90, 140, 255, 0.06)"; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (var gx = 0; gx <= COLS; gx++) { ctx.moveTo(gx * CELL, 0); ctx.lineTo(gx * CELL, ROWS * CELL); }
+    for (var gy = 0; gy <= ROWS; gy++) { ctx.moveTo(0, gy * CELL); ctx.lineTo(COLS * CELL, gy * CELL); }
+    ctx.stroke();
+    // orb with pulse
+    var pulse = 1 + 0.18 * Math.sin(now / 180);
+    var ox = orb.x * CELL + CELL / 2, oy = orb.y * CELL + CELL / 2;
+    glowCircle(ox, oy, 26 * pulse, "rgba(255, 214, 64, 0.55)", 0.9);
+    ctx.fillStyle = "#ffd640";
+    ctx.beginPath(); ctx.arc(ox, oy, 9 * pulse, 0, Math.PI * 2); ctx.fill();
+    // snake
+    for (var i = snake.length - 1; i >= 0; i--) {
+      var s = snake[i], cx = s.x * CELL + CELL / 2, cy = s.y * CELL + CELL / 2;
+      var t = 1 - i / snake.length;
+      ctx.fillStyle = i === 0 ? "#39ffaa" : "rgba(57, 255, 170, " + (0.35 + 0.65 * t).toFixed(2) + ")";
+      if (i === 0) glowCircle(cx, cy, 30, "rgba(57, 255, 170, 0.5)", 0.9);
+      var r = i === 0 ? 13 : 11;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    }
+    // HUD
+    ctx.fillStyle = "rgba(230, 240, 255, 0.92)";
+    ctx.font = "700 26px 'JetBrains Mono', Menlo, monospace";
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillText("NEON SNAKE", 18, 14);
+    ctx.textAlign = "right";
+    ctx.fillText("SCORE " + score, canvas.width - 18, 14);
+    ctx.font = "400 16px 'JetBrains Mono', Menlo, monospace";
+    ctx.fillStyle = "rgba(180, 200, 220, 0.6)";
+    ctx.fillText("SPEED x" + (speed / 8).toFixed(1), canvas.width - 18, 48);
+    if (!alive) {
+      ctx.fillStyle = "rgba(4, 6, 12, 0.72)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#ff5d73";
+      ctx.font = "700 64px 'JetBrains Mono', Menlo, monospace";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 30);
+      ctx.fillStyle = "rgba(230, 240, 255, 0.95)";
+      ctx.font = "700 30px 'JetBrains Mono', Menlo, monospace";
+      ctx.fillText("SCORE " + score + "   ·   BEST " + (best || score), canvas.width / 2, canvas.height / 2 + 34);
+      ctx.fillStyle = "rgba(180, 200, 220, 0.75)";
+      ctx.font = "400 20px 'JetBrains Mono', Menlo, monospace";
+      ctx.fillText("press R to play again", canvas.width / 2, canvas.height / 2 + 78);
+    }
+  }
+
+  var last = null, acc = 0;
+  function loop(now) {
+    nowMs = now;
+    if (last === null) last = now;
+    acc += now - last; last = now;
+    var interval = 1000 / speed;
+    while (acc >= interval) { step(); acc -= interval; }
+    draw(now);
+    if (!alive && AUTO && now - deadAt > 1400) reset();   // attract mode restarts itself
+    if (!DRIVE) requestAnimationFrame(loop);
+  }
+  best = 0;
+  reset();
+  // Small read-only probe for automated playtests (score / liveness).
+  window.__neon = {
+    get score() { return score; },
+    get alive() { return alive; },
+    get steps() { return tickCount; },
+    get head() { return { x: snake[0].x, y: snake[0].y }; },
+    get orb() { return { x: orb.x, y: orb.y }; },
+    get dir() { return { x: dir.x, y: dir.y }; },
+    get len() { return snake.length; },
+    // Deterministic frame driver (drive mode only): advance one frame.
+    frame: function (t) { if (DRIVE) loop(t); }
+  };
+  if (!DRIVE) requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

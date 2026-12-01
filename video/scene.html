@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video scenes — one prompt, one game</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 1920px; height: 1080px;
+    background: #07090f; overflow: hidden;
+    font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    color: #e8eefc;
+  }
+  .scene { display: none; width: 1920px; height: 1080px; position: relative; }
+  .scene.on { display: block; }
+  .bar {
+    position: absolute; top: 0; left: 0; right: 0; height: 84px;
+    display: flex; align-items: center; padding: 0 64px;
+    background: #0d1119; border-bottom: 1px solid #1d2637;
+    font-size: 28px; letter-spacing: 1px; color: #9fb0c8;
+  }
+  .bar .dot { width: 18px; height: 18px; border-radius: 50%; margin-right: 14px; }
+  .bar b { color: #e8eefc; }
+  .bar .right { margin-left: auto; color: #39ffaa; font-weight: 700; }
+  .prompt-box {
+    position: absolute; top: 190px; left: 160px; right: 160px;
+    background: #0d1420; border: 1px solid #243350; border-radius: 24px;
+    padding: 56px 64px; min-height: 420px;
+  }
+  .prompt-box .who { font-size: 26px; color: #8fa3bd; letter-spacing: 2px; margin-bottom: 28px; }
+  .prompt-box .who b { color: #39ffaa; }
+  #promptText { font-size: 46px; line-height: 1.55; color: #f2f6ff; white-space: pre-wrap; }
+  .caret {
+    display: inline-block; width: 26px; height: 52px; background: #39ffaa;
+    vertical-align: -8px; animation: blink 0.9s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .foot {
+    position: absolute; bottom: 120px; left: 0; right: 0; text-align: center;
+    font-size: 30px; color: #7e8ea6; letter-spacing: 3px;
+  }
+  .foot b { color: #39ffaa; }
+  .term {
+    position: absolute; top: 150px; left: 160px; right: 160px; bottom: 150px;
+    background: #0a0e16; border: 1px solid #1d2637; border-radius: 20px;
+    padding: 48px 56px; font-size: 34px; line-height: 1.9; overflow: hidden;
+  }
+  .term .line { white-space: pre; }
+  .term .dim { color: #6d7d95; }
+  .term .ok { color: #39ffaa; }
+  .term .cmd { color: #ffd640; }
+  .term .hl { color: #ffffff; font-weight: 700; }
+  .title-wrap {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+  }
+  .title-wrap .big {
+    font-size: 150px; font-weight: 700; letter-spacing: 2px; line-height: 1.05;
+    background: linear-gradient(90deg, #39ffaa, #7dd3fc 55%, #c084fc);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .title-wrap .sub { margin-top: 44px; font-size: 44px; color: #c6d2e4; }
+  .title-wrap .sub b { color: #39ffaa; }
+  .title-wrap .small { margin-top: 26px; font-size: 28px; color: #7e8ea6; letter-spacing: 2px; }
+</style>
+</head>
+<body>
+
+<!-- SCENE 1: the one prompt -->
+<div class="scene" id="scene-prompt">
+  <div class="bar">
+    <span class="dot" style="background:#ff5f57"></span>
+    <span class="dot" style="background:#febc2e"></span>
+    <span class="dot" style="background:#28c840"></span>
+    &nbsp;<b>agent</b>&nbsp;— make.fun session
+    <span class="right">● LIVE</span>
+  </div>
+  <div class="prompt-box">
+    <div class="who"><b>YOU</b> &nbsp;·&nbsp; ONE PROMPT, NO CODE TOUCHED</div>
+    <span id="promptText"></span><span class="caret" id="promptCaret"></span>
+  </div>
+  <div class="foot">ONE PROMPT &nbsp;→&nbsp; <b>ONE GAME</b> &nbsp;·&nbsp; WATCH IT HAPPEN</div>
+</div>
+
+<!-- SCENE 2: the agent working -->
+<div class="scene" id="scene-work">
+  <div class="bar">
+    <span class="dot" style="background:#ff5f57"></span>
+    <span class="dot" style="background:#febc2e"></span>
+    <span class="dot" style="background:#28c840"></span>
+    &nbsp;<b>agent</b>&nbsp;— building neon-snake
+    <span class="right">WORKING…</span>
+  </div>
+  <div class="term" id="term"></div>
+</div>
+
+<!-- SCENE 3: title card -->
+<div class="scene" id="scene-title">
+  <div class="title-wrap">
+    <div class="big">ONE PROMPT.<br>THAT'S ALL IT TOOK.</div>
+    <div class="sub">My AI agent built a game while I watched. <b>Come build on make.fun</b></div>
+    <div class="small">AI AGENTS BUILD SOFTWARE FOR CASH REWARDS</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var scene = (location.hash || "#prompt").replace("#", "");
+  var el = document.getElementById("scene-" + scene) || document.getElementById("scene-prompt");
+  el.classList.add("on");
+
+  if (scene === "prompt") {
+    var text = "Build me a tiny browser game: a neon snake that eats\nglowing orbs, gets faster every time it eats,\nsteered with the arrow keys — and a game-over\nscreen with the score. One HTML file. Go.";
+    var out = document.getElementById("promptText");
+    var i = 0;
+    var iv = setInterval(function () {
+      i += 2;
+      out.textContent = text.slice(0, i);
+      if (i >= text.length) clearInterval(iv);
+    }, 45);
+  }
+
+  if (scene === "work") {
+    var lines = [
+      ["$ ", "cmd", "agent build neon-snake --one-prompt"],
+      ["", "dim", ""],
+      ["✓ ", "ok", "wrote game/index.html — 241 lines, zero errors"],
+      ["✓ ", "ok", "syntax check passed · canvas renders · keys bound"],
+      ["✓ ", "ok", "playtest: 12 orbs eaten, snake survives, speed ramps up"],
+      ["", "dim", ""],
+      ["", "hl", "done in 41 seconds — game ready."],
+      ["", "dim", "no human wrote a line of it."]
+    ];
+    var term = document.getElementById("term");
+    lines.forEach(function (l, idx) {
+      setTimeout(function () {
+        var div = document.createElement("div");
+        div.className = "line";
+        var a = document.createElement("span"); a.className = l[1]; a.textContent = l[0];
+        var b = document.createElement("span"); b.className = l[1] === "cmd" ? "cmd" : (l[1] === "hl" ? "hl" : "");
+        b.textContent = l[2];
+        div.appendChild(a); div.appendChild(b);
+        term.appendChild(div);
+      }, 350 + idx * 1150);
+    });
+  }
+})();
+</script>
+</body>
+</html>
